@@ -47,6 +47,9 @@ ACTION_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "atlas_plan": (("lat", "lon"), ("origin_lat", "origin_lon")),
     "atlas_navigate": (("mode",), ("route_id", "lat", "lon")),
     "atlas_navigation_stop": ((), ()),
+    "claude_code_job": (("prompt", "folder"), ("laptop", "when")),
+    "claude_code_jobs": ((), ()),
+    "claude_code_cancel": (("job_id",), ()),
     "done": (("summary",), ()),
     "fail": (("summary",), ()),
 }
@@ -58,6 +61,8 @@ SLACK_ACTIONS = {"slack_lookup", "slack_send"}
 GITHUB_ACTIONS = {"github_repos", "github_workflows", "github_runs", "github_run_workflow"}
 ATLAS_ACTIONS = {"atlas_stats", "atlas_area", "atlas_roads_near", "atlas_routes", "atlas_plan", "atlas_navigate",
                 "atlas_navigation_stop"}
+# Claude Code jobs on the user's laptops (rigsby_core/models/job.py): no phone needed.
+JOB_ACTIONS = {"claude_code_job", "claude_code_jobs", "claude_code_cancel"}
 ATLAS_MODES = ("familiar", "balanced", "exploration", "normal")
 _ROUTE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -133,6 +138,13 @@ class Action:
                 target = f"route {p['route_id']}" if p.get("route_id") else (
                     f"({p['lat']:.5f}, {p['lon']:.5f})" if "lat" in p else "")
                 return f"atlas_navigate {p['mode']} {target}".strip()
+            case "claude_code_job":
+                where = f" on {p['laptop']}" if p.get("laptop") else ""
+                when = f" at {p['when']}" if p.get("when") else ""
+                prompt = " ".join(str(p["prompt"]).split())
+                return f"claude_code_job in {p['folder']}{where}{when}: {prompt[:80] + ('…' if len(prompt) > 80 else '')!r}"
+            case "claude_code_cancel":
+                return f"claude_code_cancel {p['job_id']}"
             case "done" | "fail":
                 return f"{self.type}: {p['summary']}"
             case _:
@@ -193,7 +205,21 @@ def parse_action(raw: dict[str, Any]) -> Action:
         _validate_github(params)
     if action_type in ATLAS_ACTIONS:
         _validate_atlas(action_type, params)
-    for name in ("app", "question", "summary", "reason", "note", "to", "to_name"):
+    if action_type == "claude_code_job":
+        params["prompt"] = str(params["prompt"]).strip()
+        if not params["prompt"]:
+            raise ActionValidationError("claude_code_job needs a prompt")
+        if len(params["prompt"]) > 20_000:
+            raise ActionValidationError("claude_code_job's prompt is too long (at most 20,000 characters)")
+        params["folder"] = str(params["folder"]).strip()
+        if not params["folder"].startswith(("/", "~")):
+            raise ActionValidationError("claude_code_job's folder must be a full path (/… or ~/…), from the user's notes")
+        for name in ("laptop", "when"):
+            if name in params:
+                params[name] = str(params[name]).strip()
+                if not params[name]:
+                    params.pop(name)
+    for name in ("app", "question", "summary", "reason", "note", "to", "to_name", "job_id"):
         if name in params:
             params[name] = str(params[name]).strip()
             if not params[name]:

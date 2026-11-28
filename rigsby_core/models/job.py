@@ -11,9 +11,11 @@ and reports each change back through the server, which passes it on to your othe
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 QUEUED, RUNNING = "queued", "running"
@@ -79,3 +81,41 @@ def summary(job: dict[str, Any] | Job, width: int = 60) -> str:
 def tail(text: str, limit: int) -> str:
     """The end of `text`, at most `limit` characters (Claude's conclusion is at the end)."""
     return text if len(text) <= limit else "…" + text[-(limit - 1):]
+
+
+def parse_when(text: str, now: datetime | None = None) -> float:
+    """When a job should run, as people say it, in this machine's local time -> epoch seconds:
+    '18:30' or '9:15 pm' (today, or tomorrow if already past), 'tomorrow 09:00', 'in 2h' / '45m' / 'in 1 day',
+    '2026-11-29 09:00', or 'now'. The laptop that runs the job reads it, so times are in the user's time zone."""
+    now = now or datetime.now()
+    text = " ".join(text.strip().lower().split())
+    if text in ("", "now", "asap", "right now", "immediately"):
+        return 0.0
+    if m := re.fullmatch(r"(?:in\s+)?(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?|d|days?)", text):
+        amount, unit = int(m.group(1)), m.group(2)[0]
+        delta = {"m": timedelta(minutes=amount), "h": timedelta(hours=amount), "d": timedelta(days=amount)}[unit]
+        return (now + delta).timestamp()
+    tomorrow = text.startswith("tomorrow")
+    clock = text[len("tomorrow"):].strip().removeprefix("at ").strip() if tomorrow else text.removeprefix("at ").strip()
+    if m := re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", clock or ("9:00" if tomorrow else "")):
+        hour, minute = int(m.group(1)), int(m.group(2) or 0)
+        if m.group(2) is None and m.group(3) is None and not tomorrow:
+            raise ValueError(f"Can't read the time {text!r}: try 18:30, 'in 2h' or '2026-11-29 09:00'")
+        if m.group(3) == "pm" and hour < 12:
+            hour += 12
+        elif m.group(3) == "am" and hour == 12:
+            hour = 0
+        if hour > 23 or minute > 59:
+            raise ValueError(f"Can't read the time {text!r}")
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if tomorrow:
+            at += timedelta(days=1)
+        elif at <= now:
+            at += timedelta(days=1)
+        return at.timestamp()
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%dt%H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).timestamp()
+        except ValueError:
+            continue
+    raise ValueError(f"Can't read the time {text!r}: try 18:30, 'in 2h', 'tomorrow 9:00' or '2026-11-29 09:00'")
