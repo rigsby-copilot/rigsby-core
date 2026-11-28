@@ -1,0 +1,16 @@
+[project]
+name = "rigsby-core"
+version = "0.2.0"
+description = "Rigsby's shared protocol: sealed envelopes, handshake, RPC channel, phone commands and models"
+requires-python = ">=3.10"
+dependencies = [
+    "cryptography>=42",
+    "pillow>=10",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rigsby_core"]
