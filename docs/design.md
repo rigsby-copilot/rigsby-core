@@ -46,7 +46,7 @@ Wire crypto that must match `RigsbyCrypto.kt` byte for byte.
 - Connecting: `hello_proof` / `welcome_proof` (HMAC-SHA256 over role and challenge), `proofs_equal`, and the older pairing-code helpers (`generate_code()`, `derive_key()`), kept for devices paired before email sign-in.
 
 ### `enroll.py`
-Signing a device in with an emailed code: the `/ws/enroll` messages, fresh P-256 key pairs, `derive_key` (HKDF over the ECDH secret, salted with the code, bound to the email and both public keys), the `confirm` proofs, input checks, and `device_side()` (used by `rigsby connect`). Vectors shared with the Android tests in `test_enroll.py`.
+Signing a device in with an emailed code: the `/ws/enroll` messages, fresh P-256 key pairs, `derive_key` (HKDF over the ECDH secret, salted with the code, bound to the email and both public keys), the `confirm` proofs, input checks, and `device_side()` (used by `rigsby setup`). Vectors shared with the Android tests in `test_enroll.py`.
 
 ### `connection.py`
 The sealed command protocol, independent of transport.
