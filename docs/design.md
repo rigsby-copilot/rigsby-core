@@ -43,7 +43,10 @@ Wire crypto that must match `RigsbyCrypto.kt` byte for byte.
 - 12-character code in Crockford base32. `normalize_code()` maps O→0 and I/L→1 and strips separators.
 - `derive_key()`, `key_id()` (the first 4 bytes of SHA-256, as hex), `new_nonce()`, `seal()`/`open_()` (AES-GCM).
 - AAD builders: `request_aad(method, path, ts)`, `response_aad(nonce)`, `binary_response_aad(nonce)`, `channel_aad(direction, challenge, seq)`.
-- Connecting: `hello_proof` / `welcome_proof` (HMAC-SHA256 over role and challenge), `proofs_equal`, and `generate_code()` for laptop pairing codes.
+- Connecting: `hello_proof` / `welcome_proof` (HMAC-SHA256 over role and challenge), `proofs_equal`, and the older pairing-code helpers (`generate_code()`, `derive_key()`), kept for devices paired before email sign-in.
+
+### `enroll.py`
+Signing a device in with an emailed code: the `/ws/enroll` messages, fresh P-256 key pairs, `derive_key` (HKDF over the ECDH secret, salted with the code, bound to the email and both public keys), the `confirm` proofs, input checks, and `device_side()` (used by `rigsby connect`). Vectors shared with the Android tests in `test_enroll.py`.
 
 ### `connection.py`
 The sealed command protocol, independent of transport.
@@ -92,3 +95,4 @@ The sealed command protocol, independent of transport.
 |---|---|
 | `test_connection.py` | The sealed command protocol: path binding, JSON and binary round trips, command errors, wrong key, replies to another request, plain pre-auth errors. |
 | `test_crypto.py` | Shared test vectors with the Android tests (including the connect proofs), code normalisation and generation, AAD binding, bad codes. |
+| `test_enroll.py` | Email sign-in: vectors shared with Android, the key depends on the code, the email and both public keys, code and email checks. |
