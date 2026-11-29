@@ -1,5 +1,7 @@
 # Tests on every pull request and push to main; on a version tag (v0.3.0), builds the package and
-# publishes it to PyPI with trusted publishing (no API token stored here).
+# publishes it to PyPI. It publishes with PYPI_API_TOKEN, a secret of the `pypi` environment (which needs
+# a reviewer's approval): trusted publishing doesn't match this organization's OIDC subject format
+# (repo:owner@id/repo@id) yet.
 name: CI
 
 on:
@@ -52,11 +54,11 @@ jobs:
     environment:
       name: pypi
       url: https://pypi.org/project/rigsby-core/
-    permissions:
-      id-token: write   # trusted publishing
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
