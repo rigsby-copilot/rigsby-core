@@ -34,7 +34,6 @@ ACTION_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "ask_user": (("question",), ()),
     "wait_for_user": (("reason",), ()),
     "remember": (("note",), ()),
-    "slack_lookup": (("query",), ()),
     "slack_send": (("to", "text"), ("to_name",)),
     "github_repos": ((), ("query",)),
     "github_workflows": (("repo",), ()),
@@ -57,7 +56,7 @@ ACTION_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 TERMINAL_ACTIONS = {"done", "fail"}
 PHONE_ACTIONS = {"tap", "long_press", "tap_element", "double_tap", "swipe", "scroll", "type_text", "back", "home",
                  "launch_app", "lock_phone"}
-SLACK_ACTIONS = {"slack_lookup", "slack_send"}
+SLACK_ACTIONS = {"slack_send"}
 GITHUB_ACTIONS = {"github_repos", "github_workflows", "github_runs", "github_run_workflow"}
 ATLAS_ACTIONS = {"atlas_stats", "atlas_area", "atlas_roads_near", "atlas_routes", "atlas_plan", "atlas_navigate",
                 "atlas_navigation_stop"}
@@ -116,8 +115,6 @@ class Action:
                 return f"wait_for_user {p['reason']!r}"
             case "remember":
                 return f"remember {p['note']!r}"
-            case "slack_lookup":
-                return f"slack_lookup {p['query']!r}"
             case "slack_send":
                 who = f"{p['to_name']} ({p['to']})" if p.get("to_name") else p["to"]
                 return f"slack_send to {who}: {p['text']!r}"
@@ -195,8 +192,6 @@ def parse_action(raw: dict[str, Any]) -> Action:
         params["submit"] = bool(params.get("submit", False))
     if "query" in params:
         params["query"] = str(params["query"]).strip()
-    if action_type == "slack_lookup" and not params["query"]:
-        raise ActionValidationError("slack_lookup needs a query")
     if action_type == "slack_send":
         params["text"] = str(params["text"])
         if not params["text"].strip():
