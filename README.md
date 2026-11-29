@@ -1,6 +1,6 @@
 # rigsby-core
 
-The protocol that every part of [Rigsby](https://github.com/Rahul-Baradol/rigsby) speaks:
+The protocol that every part of [Rigsby](https://github.com/rigsby-copilot) speaks:
 
 - sealed envelopes and the device handshake;
 - the RPC channel between laptops, phone and server;
