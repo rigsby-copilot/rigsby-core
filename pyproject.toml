@@ -1,15 +1,38 @@
 [project]
 name = "rigsby-core"
-version = "0.2.0"
+version = "0.3.0"
 description = "Rigsby's shared protocol: sealed envelopes, handshake, RPC channel, phone commands and models"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Rahul Baradol" }]
+keywords = ["rigsby", "protocol", "end-to-end encryption", "android", "agent"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Topic :: Security :: Cryptography",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
 requires-python = ">=3.10"
 dependencies = [
     "cryptography>=42",
     "pillow>=10",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Rahul-Baradol/rigsby"
+Source = "https://github.com/Rahul-Baradol/rigsby"
+Issues = "https://github.com/Rahul-Baradol/rigsby/issues"
+
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
