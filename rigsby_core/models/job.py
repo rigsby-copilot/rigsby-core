@@ -47,11 +47,13 @@ class Job:
     error: str = ""
     cost_usd: float = 0.0
     turns: int = 0
+    updated_at: float = 0.0    # the last change; the newest copy wins when devices' lists are merged
 
     @staticmethod
     def new(prompt: str, *, folder: str = "", run_at: float = 0.0, created_by: str = "") -> "Job":
+        now = time.time()
         return Job(id=uuid.uuid4().hex[:8], prompt=prompt, folder=folder, run_at=float(run_at or 0),
-                   created_at=time.time(), created_by=created_by)
+                   created_at=now, created_by=created_by, updated_at=now)
 
     @property
     def active(self) -> bool:
