@@ -37,6 +37,7 @@ ACTION_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "slack_lookup": (("query",), ()),
     "slack_send": (("to", "text"), ("to_name",)),
     "room_message": (("room", "text"), ("to",)),
+    "room_request": (("room", "to", "text"), ()),
     "github_repos": ((), ("query",)),
     "github_workflows": (("repo",), ()),
     "github_runs": (("repo",), ("workflow",)),
@@ -65,7 +66,7 @@ ATLAS_ACTIONS = {"atlas_stats", "atlas_area", "atlas_roads_near", "atlas_routes"
 # Claude Code jobs on the user's laptops (rigsby_core/models/job.py): no phone needed.
 JOB_ACTIONS = {"claude_code_job", "claude_code_jobs", "claude_code_cancel"}
 # Messages to the people in a room (client/rigsby_client/rooms.py), through the user's laptop: no phone needed.
-ROOM_ACTIONS = {"room_message"}
+ROOM_ACTIONS = {"room_message", "room_request"}
 MAX_ROOM_MESSAGE = 2000
 ATLAS_MODES = ("familiar", "balanced", "exploration", "normal")
 _ROUTE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -127,6 +128,8 @@ class Action:
                 return f"slack_send to {who}: {p['text']!r}"
             case "room_message":
                 return f"room_message in {p['room']} to {p.get('to') or 'everyone'}: {p['text']!r}"
+            case "room_request":
+                return f"room_request in {p['room']} to {p['to']}'s Rigsby: {p['text']!r}"
             case "github_repos":
                 return f"github_repos {p['query']!r}" if p.get("query") else "github_repos"
             case "github_workflows":
@@ -207,17 +210,19 @@ def parse_action(raw: dict[str, Any]) -> Action:
         params["text"] = str(params["text"])
         if not params["text"].strip():
             raise ActionValidationError("slack_send needs text")
-    if action_type == "room_message":
+    if action_type in ("room_message", "room_request"):
         params["text"] = str(params["text"]).strip()
         if not params["text"]:
-            raise ActionValidationError("room_message needs text")
+            raise ActionValidationError(f"{action_type} needs text")
         if len(params["text"]) > MAX_ROOM_MESSAGE:
-            raise ActionValidationError(f"room_message text is at most {MAX_ROOM_MESSAGE} characters")
+            raise ActionValidationError(f"{action_type} text is at most {MAX_ROOM_MESSAGE} characters")
         params["room"] = str(params["room"]).strip().lower()
         if not re.match(r"^[a-z0-9][a-z0-9-]{2,39}$", params["room"]):
             raise ActionValidationError("room must be a room ID from the rooms you are in")
-        if "to" in params and str(params["to"]).strip().lower() in ("", "everyone", "all"):
+        if action_type == "room_message" and "to" in params and str(params["to"]).strip().lower() in ("", "everyone", "all"):
             params.pop("to")
+        if action_type == "room_request" and (str(params["to"]).strip().lower() in ("", "everyone", "all") or "," in str(params["to"])):
+            raise ActionValidationError("room_request is for one member: their name or email")
     if action_type in GITHUB_ACTIONS:
         _validate_github(params)
     if action_type in ATLAS_ACTIONS:
