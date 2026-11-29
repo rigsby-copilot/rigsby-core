@@ -1,7 +1,8 @@
 """What a profile's Slack, GitHub and Atlas keys must look like, checked the same on the laptop (where
 they are kept) and on the server (which only borrows them for a run).
 
-    slack   {"webhooks": {name: "https://hooks.slack.com/..."}, "signoff": "..."}
+    slack   {"user_token": "xoxp-...", "bot_token": "xoxb-...", "app_token": "xapp-...", "signoff": "..."}
+            (the app token never leaves the laptop: it is for Socket Mode there)
     github  {"token": "...", "default_repo": "owner/name"}
     atlas   {"url": "https://...", "token": "..."}
 """
@@ -13,23 +14,13 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-SLACK_WEBHOOK = re.compile(r"^https://hooks\.slack\.com/(services|workflows|triggers)/[A-Za-z0-9/_-]{10,200}$")
-SLACK_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
-MAX_WEBHOOKS = 50
+SLACK_TOKEN = re.compile(r"^xox[bp]-[A-Za-z0-9-]{10,250}$|^xapp-[A-Za-z0-9-]{10,250}$")
 MAX_TOKEN = 500
 
 
-def slack_name(name: Any) -> str:
-    """A webhook's name as the user and the agent call it: "#Team chat" -> "team-chat"."""
-    return str(name or "").strip().lstrip("#").strip().lower().replace(" ", "-")
-
-
-def valid_slack_name(name: str) -> bool:
-    return bool(SLACK_NAME.match(name))
-
-
-def valid_slack_webhook(url: Any) -> bool:
-    return isinstance(url, str) and bool(SLACK_WEBHOOK.match(url.strip()))
+def valid_slack_token(token: Any, prefix: str) -> bool:
+    """A Slack token of one kind: "xoxb-" (bot), "xoxp-" (user) or "xapp-" (app, for Socket Mode)."""
+    return isinstance(token, str) and token.strip().startswith(prefix) and bool(SLACK_TOKEN.match(token.strip()))
 
 
 def valid_token(token: Any) -> bool:
