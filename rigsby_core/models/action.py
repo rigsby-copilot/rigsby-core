@@ -49,8 +49,9 @@ ACTION_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "atlas_plan": (("lat", "lon"), ("origin_lat", "origin_lon")),
     "atlas_navigate": (("mode",), ("route_id", "lat", "lon")),
     "atlas_navigation_stop": ((), ()),
-    "claude_code_job": (("prompt", "folder"), ("laptop", "when")),
+    "claude_code_job": (("prompt", "folder"), ("laptop", "when", "past")),
     "claude_code_jobs": ((), ()),
+    "claude_code_history": ((), ("query", "job_id", "past")),
     "claude_code_cancel": (("job_id",), ()),
     "done": (("summary",), ()),
     "fail": (("summary",), ()),
@@ -64,7 +65,7 @@ GITHUB_ACTIONS = {"github_repos", "github_workflows", "github_runs", "github_run
 ATLAS_ACTIONS = {"atlas_stats", "atlas_area", "atlas_roads_near", "atlas_routes", "atlas_plan", "atlas_navigate",
                 "atlas_navigation_stop"}
 # Claude Code jobs on the user's laptops (rigsby_core/models/job.py): no phone needed.
-JOB_ACTIONS = {"claude_code_job", "claude_code_jobs", "claude_code_cancel"}
+JOB_ACTIONS = {"claude_code_job", "claude_code_jobs", "claude_code_history", "claude_code_cancel"}
 # Messages to the people in a room (client/rigsby_client/rooms.py), through the user's laptop: no phone needed.
 ROOM_ACTIONS = {"room_message", "room_request"}
 MAX_ROOM_MESSAGE = 2000
@@ -149,9 +150,14 @@ class Action:
                 return f"atlas_navigate {p['mode']} {target}".strip()
             case "claude_code_job":
                 where = f" on {p['laptop']}" if p.get("laptop") else ""
-                when = f" at {p['when']}" if p.get("when") else ""
+                when = str(p.get("when") or "")
+                when = (f" {when}" if when.lower().startswith(("every", "each")) else f" at {when}") if when else ""
+                when += f" (given the jobs of the last {p['past']})" if p.get("past") else ""
                 prompt = " ".join(str(p["prompt"]).split())
                 return f"claude_code_job in {p['folder']}{where}{when}: {prompt[:80] + ('…' if len(prompt) > 80 else '')!r}"
+            case "claude_code_history":
+                about = " ".join(f"{k}={p[k]!r}" for k in ("job_id", "query", "past") if p.get(k))
+                return f"claude_code_history {about}".strip()
             case "claude_code_cancel":
                 return f"claude_code_cancel {p['job_id']}"
             case "done" | "fail":
@@ -236,7 +242,7 @@ def parse_action(raw: dict[str, Any]) -> Action:
         params["folder"] = str(params["folder"]).strip()
         if not params["folder"].startswith(("/", "~")):
             raise ActionValidationError("claude_code_job's folder must be a full path (/… or ~/…), from the user's notes")
-        for name in ("laptop", "when"):
+        for name in ("laptop", "when", "past"):
             if name in params:
                 params[name] = str(params[name]).strip()
                 if not params[name]:

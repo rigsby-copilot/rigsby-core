@@ -7,6 +7,10 @@ and reports each change back through the server, which passes it on to your othe
 
     queued ──(due, nothing else running)──► running ──► done | failed | cancelled
        └─────────────────────► cancelled          └──(laptop restarted mid-run)──► interrupted
+
+A repeating job ("every day 19:00") is a series of jobs: when one ends (however it ends, unless it is
+cancelled) the laptop queues the next, counted from now, so runs it was off for don't pile up.
+Cancelling any job of a series ends the series.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ import re
 import time
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time as clock_time, timedelta
 from typing import Any
 
 QUEUED, RUNNING = "queued", "running"
@@ -48,12 +52,27 @@ class Job:
     cost_usd: float = 0.0
     turns: int = 0
     updated_at: float = 0.0    # the last change; the newest copy wins when devices' lists are merged
+    repeat: str = ""           # "every day 19:00" (str(Repeat)); "" = runs once
+    series: str = ""           # shared by the jobs of one repeating job: the first one's id
+    past_hours: float = 0.0    # it is given the jobs that ended in the last so many hours, as of when it starts
 
     @staticmethod
-    def new(prompt: str, *, folder: str = "", run_at: float = 0.0, created_by: str = "") -> "Job":
+    def new(prompt: str, *, folder: str = "", run_at: float = 0.0, created_by: str = "", repeat: str = "",
+            series: str = "", past_hours: float = 0.0) -> "Job":
         now = time.time()
-        return Job(id=uuid.uuid4().hex[:8], prompt=prompt, folder=folder, run_at=float(run_at or 0),
-                   created_at=now, created_by=created_by, updated_at=now)
+        job_id = uuid.uuid4().hex[:8]
+        return Job(id=job_id, prompt=prompt, folder=folder, run_at=float(run_at or 0),
+                   created_at=now, created_by=created_by, updated_at=now, repeat=repeat,
+                   series=series or (job_id if repeat else ""), past_hours=past_hours)
+
+    def following(self, now: float | None = None) -> "Job | None":
+        """The next job of a repeating one; None if it runs once."""
+        repeat = parse_repeat(self.repeat) if self.repeat else None
+        if repeat is None:
+            return None
+        run_at = repeat.next(time.time() if now is None else now, self.run_at)
+        return Job.new(self.prompt, folder=self.folder, run_at=run_at, created_by=self.created_by,
+                       repeat=self.repeat, series=self.series or self.id, past_hours=self.past_hours)
 
     @property
     def active(self) -> bool:
@@ -121,3 +140,106 @@ def parse_when(text: str, now: datetime | None = None) -> float:
         except ValueError:
             continue
     raise ValueError(f"Can't read the time {text!r}: try 18:30, 'in 2h', 'tomorrow 9:00' or '2026-11-29 09:00'")
+
+
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+MIN_REPEAT = 15   # minutes
+_DAY_WORDS = {w: i for i, full in enumerate(("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"))
+              for w in (full, full + "s", full[:3])} | {"tues": 1, "weds": 2, "thur": 3, "thurs": 3}
+_DAY_SETS = {"day": range(7), "days": range(7), "daily": range(7), "weekday": range(5), "weekdays": range(5),
+             "weekend": (5, 6), "weekends": (5, 6)}
+_FILLER = {"at", "on", "and", "morning", "afternoon", "evening", "night"}   # the time says when
+_REPEATS = re.compile(r"(every|each|daily|hourly|weekly|weekdays|weekends|(mon|tues|wednes|thurs|fri|satur|sun)days)\b")
+_INTERVAL = re.compile(r"(?:(\d+)\s*)?(m|mins?|minutes?|h|hrs?|hours?|d|days?)")
+_TIME = re.compile(r"(?<![\w:])(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?![\w:])")
+
+
+@dataclass(frozen=True)
+class Repeat:
+    """Either days (0 = Monday) and times of day, or every so many minutes."""
+
+    days: tuple[int, ...] = ()
+    times: tuple[tuple[int, int], ...] = ()
+    minutes: int = 0
+
+    def __str__(self) -> str:
+        if self.minutes:
+            for size, unit in ((1440, "d"), (60, "h"), (1, "m")):
+                if self.minutes % size == 0:
+                    return f"every {self.minutes // size}{unit}"
+        days = {tuple(range(7)): "day", tuple(range(5)): "weekday", (5, 6): "weekend"}.get(
+            self.days) or ", ".join(DAYS[d] for d in self.days)
+        return f"every {days} " + ", ".join(f"{h:02d}:{m:02d}" for h, m in self.times)
+
+    def next(self, now: float, previous: float = 0.0) -> float:
+        """The first time after `now`, in this machine's local time. An interval counts from `previous`."""
+        if self.minutes:
+            step = self.minutes * 60
+            start = previous if 0 < previous <= now else now
+            return start + step * (int((now - start) // step) + 1)
+        today = datetime.fromtimestamp(now).date()
+        for offset in range(9):
+            day = today + timedelta(days=offset)
+            if day.weekday() not in self.days:
+                continue
+            for hour, minute in self.times:
+                at = datetime.combine(day, clock_time(hour, minute)).timestamp()
+                if at > now:
+                    return at
+        raise ValueError(f"{self} never comes")
+
+
+def parse_repeat(text: str) -> Repeat | None:
+    """How often a job repeats, as people say it: 'every day 7pm', 'every 7pm', 'every weekday 9:00, 18:30',
+    'every mon, thu at 10:00', 'every 2h'. None if the text isn't about repeating (see parse_when)."""
+    said = text
+    text = " ".join(text.strip().lower().split())
+    if not _REPEATS.match(text):
+        return None
+    help_ = f"Can't read how often {said!r} is: try 'every day 19:00', 'every weekday 9:00, 18:00', 'every mon, thu 10:00' or 'every 2h'"
+    body = re.sub(r"^(every|each)\s*", "", text)
+    body = "1h" if body == "hourly" else body
+    if (m := _INTERVAL.fullmatch(body)) and not (m.group(1) is None and m.group(2)[0] == "d"):
+        minutes = int(m.group(1) or 1) * {"m": 1, "h": 60, "d": 1440}[m.group(2)[0]]
+        if minutes < MIN_REPEAT:
+            raise ValueError(f"A job can repeat every {MIN_REPEAT} minutes at most, not {said!r}")
+        return Repeat(minutes=minutes)
+    times: set[tuple[int, int]] = set()
+    for hour_text, minute_text, half in _TIME.findall(body):
+        hour, minute = int(hour_text), int(minute_text or 0)
+        if not (minute_text or half) or (half and not 1 <= hour <= 12):
+            raise ValueError(help_)
+        hour = hour % 12 + (12 if half == "pm" else 0) if half else hour
+        if hour > 23 or minute > 59:
+            raise ValueError(help_)
+        times.add((hour, minute))
+    days: set[int] = set()
+    weekly = False
+    for word in re.findall(r"[^\s,]+", _TIME.sub(" ", body)):
+        if word in ("weekly", "week"):
+            weekly = True
+        elif word in _DAY_SETS:
+            days.update(_DAY_SETS[word])
+        elif word in _DAY_WORDS:
+            days.add(_DAY_WORDS[word])
+        elif word not in _FILLER:
+            raise ValueError(help_)
+    if not times or (weekly and not days):
+        raise ValueError(help_)
+    return Repeat(days=tuple(sorted(days or range(7))), times=tuple(sorted(times)))
+
+
+MAX_PAST_HOURS = 90 * 24.0
+
+
+def parse_past(text: str) -> float:
+    """How far back to look, in hours: '24h', '7d', '2 weeks', 'today' (the last 24 hours). '' = not at all (0)."""
+    said = text
+    text = " ".join(text.strip().lower().split()).removeprefix("last ").removeprefix("past ")
+    if not text:
+        return 0.0
+    text = {"today": "24h", "day": "1d", "yesterday": "2d", "week": "1w", "month": "30d", "all": "90d"}.get(text, text)
+    m = re.fullmatch(r"(\d+)\s*(h|hrs?|hours?|d|days?|w|weeks?)", text)
+    if m is None or int(m.group(1)) == 0:
+        raise ValueError(f"Can't read how far back {said!r} is: try '24h', '7d' or 'all'")
+    return min(MAX_PAST_HOURS, int(m.group(1)) * {"h": 1.0, "d": 24.0, "w": 168.0}[m.group(2)[0]])
